@@ -199,8 +199,12 @@ export class IntakeService {
       );
 
     const schema = template.schema as unknown as FormSchema;
+    const existing = await this.prisma.intakeSubmission.findUnique({
+      where: { appointmentId_templateKey: { appointmentId: appt.id, templateKey: template.key } },
+    });
+    // Updating answers keeps the signature already on file unless a new one is drawn.
     const errors = validateAnswers(schema, input.answers, {
-      hasSignature: Boolean(input.signaturePng),
+      hasSignature: Boolean(input.signaturePng) || Boolean(existing?.signatureFileId),
     });
     if (Object.keys(errors).length > 0)
       throw AppException.badRequest('Some answers need attention', { fields: errors });
@@ -219,9 +223,6 @@ export class IntakeService {
       signatureFileId = doc.id;
     }
 
-    const existing = await this.prisma.intakeSubmission.findUnique({
-      where: { appointmentId_templateKey: { appointmentId: appt.id, templateKey: template.key } },
-    });
     const id = existing?.id ?? randomUUID();
     const data = {
       templateId: template.id,

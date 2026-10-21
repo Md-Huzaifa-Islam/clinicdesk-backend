@@ -51,17 +51,24 @@ export function parseSearch(q: string): {
   names: string[];
 } {
   const out: { email?: string; phone?: string; dob?: string; names: string[] } = { names: [] };
-  for (const raw of q
-    .trim()
-    .split(/[\s,]+/)
-    .filter(Boolean)) {
-    if (raw.includes('@')) out.email = raw;
-    else if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) out.dob = raw;
+  // Phone numbers contain spaces and brackets ("(555) 010-2030"), so find them before splitting.
+  let rest = q.trim();
+  const email = rest.match(/\S+@\S+/);
+  if (email) {
+    out.email = email[0];
+    rest = rest.replace(email[0], ' ');
+  }
+  const phone = rest.match(/\+?\(?\d[\d\s().-]{8,}\d/);
+  if (phone && phone[0].replace(/\D/g, '').length >= 10) {
+    out.phone = phone[0];
+    rest = rest.replace(phone[0], ' ');
+  }
+  for (const raw of rest.split(/[\s,]+/).filter(Boolean)) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) out.dob = raw;
     else if (/^\d{1,2}\/\d{1,2}\/\d{4}$/.test(raw)) {
       const [m, d, y] = raw.split('/');
       out.dob = `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
-    } else if (raw.replace(/\D/g, '').length >= 10 && /^[\d()+\-. ]+$/.test(raw)) out.phone = raw;
-    else out.names.push(raw.replace(/[%_\\]/g, ''));
+    } else out.names.push(raw.replace(/[%_\\]/g, ''));
   }
   return out;
 }
