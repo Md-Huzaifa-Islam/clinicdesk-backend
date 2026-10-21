@@ -1,0 +1,634 @@
+// ClinicDesk data model (spec §5). Columns ending in `_enc` hold AES-256-GCM ciphertext
+// (see src/crypto); columns ending in `_bidx` hold HMAC blind indexes for exact-match search.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DATABASE_MIGRATION_URL")
+}
+
+enum Role {
+  PATIENT
+  FRONT_DESK
+  PROVIDER
+  ADMIN
+}
+
+enum ServiceMode {
+  IN_PERSON
+  TELEHEALTH
+  BOTH
+}
+
+enum VisitMode {
+  IN_PERSON
+  TELEHEALTH
+}
+
+enum AppointmentStatus {
+  BOOKED
+  CHECKED_IN
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+enum DocumentCategory {
+  LAB
+  ID
+  INSURANCE
+  CLINICAL
+  CONSENT
+  OTHER
+}
+
+enum ScanStatus {
+  PENDING
+  CLEAN
+  INFECTED
+}
+
+enum EncounterStatus {
+  DRAFT
+  SIGNED
+}
+
+enum IntakeAppliesTo {
+  ALL
+  IN_PERSON
+  TELEHEALTH
+}
+
+enum AuditAction {
+  READ
+  CREATE
+  UPDATE
+  DELETE
+  EXPORT
+  LOGIN
+  BREAK_GLASS
+}
+
+enum AuditOutcome {
+  ALLOWED
+  DENIED
+}
+
+enum DeletionStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum NotifyChannel {
+  EMAIL
+  SMS
+}
+
+// ---------- identity & sessions ----------
+
+model User {
+  id              String    @id @db.Uuid
+  emailBlindIdx   String    @unique @map("email_bidx")
+  emailEnc        String    @map("email_enc")
+  name            String
+  passwordHash    String    @map("password_hash")
+  role            Role
+  mfaSecretEnc    String?   @map("mfa_secret_enc")
+  mfaEnabled      Boolean   @default(false) @map("mfa_enabled")
+  /// Last accepted TOTP time step: a code can't be replayed inside its window.
+  mfaLastStep     Int?      @map("mfa_last_step")
+  failedLogins    Int       @default(0) @map("failed_logins")
+  lockedUntil     DateTime? @map("locked_until") @db.Timestamptz(3)
+  lastActiveAt    DateTime? @map("last_active_at") @db.Timestamptz(3)
+  emailVerifiedAt DateTime? @map("email_verified_at") @db.Timestamptz(3)
+  deactivatedAt   DateTime? @map("deactivated_at") @db.Timestamptz(3)
+  deletedAt       DateTime? @map("deleted_at") @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  patient            Patient?
+  provider           Provider?
+  sessions           Session[]
+  verificationTokens EmailVerificationToken[]
+  resetTokens        PasswordResetToken[]
+
+  @@map("users")
+}
+
+model Session {
+  id             String    @id @db.Uuid
+  userId         String    @map("user_id") @db.Uuid
+  idleTimeoutSec Int       @map("idle_timeout_sec")
+  lastActivityAt DateTime  @map("last_activity_at") @db.Timestamptz(3)
+  expiresAt      DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt      DateTime? @map("revoked_at") @db.Timestamptz(3)
+  revokeReason   String?   @map("revoke_reason")
+  ip             String?
+  userAgent      String?   @map("user_agent")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  refreshTokens RefreshToken[]
+
+  @@index([userId])
+  @@map("sessions")
+}
+
+model RefreshToken {
+  id           String    @id @db.Uuid
+  sessionId    String    @map("session_id") @db.Uuid
+  tokenHash    String    @unique @map("token_hash")
+  expiresAt    DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt    DateTime? @map("revoked_at") @db.Timestamptz(3)
+  replacedById String?   @map("replaced_by_id") @db.Uuid
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId])
+  @@map("refresh_tokens")
+}
+
+model EmailVerificationToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("email_verification_tokens")
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  usedAt    DateTime? @map("used_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("password_reset_tokens")
+}
+
+model StaffInvite {
+  id            String    @id @db.Uuid
+  emailBlindIdx String    @map("email_bidx")
+  emailEnc      String    @map("email_enc")
+  name          String
+  role          Role
+  /// Provider profile fields, applied when a PROVIDER invite is accepted.
+  specialty     String?
+  tokenHash     String    @unique @map("token_hash")
+  invitedById   String    @map("invited_by_id") @db.Uuid
+  expiresAt     DateTime  @map("expires_at") @db.Timestamptz(3)
+  acceptedAt    DateTime? @map("accepted_at") @db.Timestamptz(3)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([emailBlindIdx])
+  @@map("staff_invites")
+}
+
+/// Wrapped data-encryption keys (envelope encryption). The plaintext key never touches the DB.
+model DataKey {
+  id         String   @id
+  wrappedKey String   @map("wrapped_key")
+  /// `local:<kek fingerprint>` or `kms:<key arn>`.
+  wrappedBy  String   @map("wrapped_by")
+  active     Boolean  @default(false)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@map("data_keys")
+}
+
+// ---------- clinic ----------
+
+model Patient {
+  id                  String   @id @db.Uuid
+  userId              String?  @unique @map("user_id") @db.Uuid
+  firstName           String   @map("first_name")
+  lastName            String   @map("last_name")
+  dobEnc              String   @map("dob_enc")
+  dobBlindIdx         String   @map("dob_bidx")
+  phoneEnc            String?  @map("phone_enc")
+  phoneBlindIdx       String?  @map("phone_bidx")
+  addressEnc          String?  @map("address_enc")
+  insuranceEnc        String?  @map("insurance_enc")
+  emergencyContactEnc String?  @map("emergency_contact_enc")
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user             User?             @relation(fields: [userId], references: [id])
+  appointments     Appointment[]
+  careAssignments  CareAssignment[]
+  documents        Document[]
+  encounters       Encounter[]
+  threads          Thread[]
+  recallTasks      RecallTask[]
+  intakes          IntakeSubmission[]
+  waitlist         WaitlistEntry[]
+  deletionRequests DeletionRequest[]
+  visitSummaries   VisitSummary[]
+  breakGlass       BreakGlassGrant[]
+
+  @@index([lastName, firstName])
+  @@index([phoneBlindIdx])
+  @@index([dobBlindIdx])
+  @@map("patients")
+}
+
+model Provider {
+  id          String   @id @db.Uuid
+  userId      String   @unique @map("user_id") @db.Uuid
+  displayName String   @map("display_name")
+  specialty   String
+  bio         String   @default("")
+  /// Calendar colour (hex).
+  color       String   @default("#3b82f6")
+  active      Boolean  @default(true)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user            User              @relation(fields: [userId], references: [id])
+  hours           ProviderHours[]
+  services        ProviderService[]
+  appointments    Appointment[]
+  careAssignments CareAssignment[]
+  encounters      Encounter[]
+  recallTasks     RecallTask[]
+
+  @@map("providers")
+}
+
+/// Working hours in the clinic's local wall-clock time ("HH:mm").
+model ProviderHours {
+  id         String  @id @default(uuid()) @db.Uuid
+  providerId String  @map("provider_id") @db.Uuid
+  /// 1 = Monday … 7 = Sunday (ISO weekday, as Luxon).
+  weekday    Int
+  start      String
+  end        String
+  breakStart String? @map("break_start")
+  breakEnd   String? @map("break_end")
+
+  provider Provider @relation(fields: [providerId], references: [id], onDelete: Cascade)
+
+  @@unique([providerId, weekday])
+  @@map("provider_hours")
+}
+
+model Service {
+  id          String      @id @db.Uuid
+  name        String
+  description String      @default("")
+  durationMin Int         @map("duration_min")
+  bufferMin   Int         @default(0) @map("buffer_min")
+  mode        ServiceMode
+  active      Boolean     @default(true)
+  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  providers    ProviderService[]
+  appointments Appointment[]
+  waitlist     WaitlistEntry[]
+
+  @@map("services")
+}
+
+model ProviderService {
+  providerId String @map("provider_id") @db.Uuid
+  serviceId  String @map("service_id") @db.Uuid
+
+  provider Provider @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  service  Service  @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@id([providerId, serviceId])
+  @@map("provider_services")
+}
+
+/// Overlaps are prevented by two exclusion constraints in the migration SQL:
+/// per provider on [starts_at, blocked_until) and per patient on [starts_at, ends_at),
+/// both only for BOOKED / CHECKED_IN rows.
+model Appointment {
+  id                String            @id @db.Uuid
+  patientId         String            @map("patient_id") @db.Uuid
+  providerId        String            @map("provider_id") @db.Uuid
+  serviceId         String            @map("service_id") @db.Uuid
+  startsAt          DateTime          @map("starts_at") @db.Timestamptz(3)
+  endsAt            DateTime          @map("ends_at") @db.Timestamptz(3)
+  /// endsAt + the service buffer: what the provider's calendar is blocked until.
+  blockedUntil      DateTime          @map("blocked_until") @db.Timestamptz(3)
+  mode              VisitMode
+  status            AppointmentStatus @default(BOOKED)
+  reasonEnc         String?           @map("reason_enc")
+  videoRoomUrl      String?           @map("video_room_url")
+  videoRoomName     String?           @map("video_room_name")
+  patientJoinedAt   DateTime?         @map("patient_joined_at") @db.Timestamptz(3)
+  providerJoinedAt  DateTime?         @map("provider_joined_at") @db.Timestamptz(3)
+  checkedInAt       DateTime?         @map("checked_in_at") @db.Timestamptz(3)
+  cancelledAt       DateTime?         @map("cancelled_at") @db.Timestamptz(3)
+  rescheduledFromId String?           @map("rescheduled_from_id") @db.Uuid
+  walkIn            Boolean           @default(false) @map("walk_in")
+  createdById       String            @map("created_by_id") @db.Uuid
+  createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  patient    Patient            @relation(fields: [patientId], references: [id])
+  provider   Provider           @relation(fields: [providerId], references: [id])
+  service    Service            @relation(fields: [serviceId], references: [id])
+  intakes    IntakeSubmission[]
+  encounters Encounter[]
+
+  @@index([providerId, startsAt])
+  @@index([patientId, startsAt])
+  @@index([startsAt])
+  @@map("appointments")
+}
+
+model CareAssignment {
+  id          String   @id @default(uuid()) @db.Uuid
+  providerId  String   @map("provider_id") @db.Uuid
+  patientId   String   @map("patient_id") @db.Uuid
+  reason      String
+  createdById String   @map("created_by_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  provider Provider @relation(fields: [providerId], references: [id], onDelete: Cascade)
+  patient  Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  @@unique([providerId, patientId])
+  @@map("care_assignments")
+}
+
+model BreakGlassGrant {
+  id        String   @id @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  patientId String   @map("patient_id") @db.Uuid
+  reason    String
+  expiresAt DateTime @map("expires_at") @db.Timestamptz(3)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  patient Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  @@index([userId, patientId])
+  @@map("break_glass_grants")
+}
+
+model WaitlistEntry {
+  id          String    @id @db.Uuid
+  patientId   String    @map("patient_id") @db.Uuid
+  serviceId   String    @map("service_id") @db.Uuid
+  providerId  String?   @map("provider_id") @db.Uuid
+  noteEnc     String?   @map("note_enc")
+  slotOpenAt  DateTime? @map("slot_open_at") @db.Timestamptz(3)
+  resolvedAt  DateTime? @map("resolved_at") @db.Timestamptz(3)
+  createdById String    @map("created_by_id") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  patient Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  service Service @relation(fields: [serviceId], references: [id])
+
+  @@map("waitlist_entries")
+}
+
+// ---------- intake & documents ----------
+
+/// `key` is stable across versions; saving a template creates a new (key, version) row.
+model IntakeFormTemplate {
+  id          String          @id @db.Uuid
+  key         String
+  name        String
+  description String          @default("")
+  schema      Json
+  version     Int
+  appliesTo   IntakeAppliesTo @default(ALL) @map("applies_to")
+  active      Boolean         @default(true)
+  createdById String?         @map("created_by_id") @db.Uuid
+  createdAt   DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  submissions IntakeSubmission[]
+
+  @@unique([key, version])
+  @@map("intake_form_templates")
+}
+
+model IntakeSubmission {
+  id              String   @id @db.Uuid
+  appointmentId   String   @map("appointment_id") @db.Uuid
+  patientId       String   @map("patient_id") @db.Uuid
+  templateId      String   @map("template_id") @db.Uuid
+  templateKey     String   @map("template_key")
+  templateVersion Int      @map("template_version")
+  answersEnc      String   @map("answers_enc")
+  signatureFileId String?  @map("signature_file_id") @db.Uuid
+  completedAt     DateTime @map("completed_at") @db.Timestamptz(3)
+
+  appointment Appointment        @relation(fields: [appointmentId], references: [id], onDelete: Cascade)
+  patient     Patient            @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  template    IntakeFormTemplate @relation(fields: [templateId], references: [id])
+
+  @@unique([appointmentId, templateKey])
+  @@map("intake_submissions")
+}
+
+model Document {
+  id                String           @id @db.Uuid
+  patientId         String           @map("patient_id") @db.Uuid
+  uploadedById      String           @map("uploaded_by_id") @db.Uuid
+  category          DocumentCategory
+  fileNameEnc       String           @map("file_name_enc")
+  fileKey           String           @unique @map("file_key")
+  mime              String
+  size              Int
+  sha256            String
+  scanStatus        ScanStatus       @default(PENDING) @map("scan_status")
+  scanDetail        String?          @map("scan_detail")
+  sharedWithPatient Boolean          @default(false) @map("shared_with_patient")
+  createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  patient Patient @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  @@index([patientId, createdAt])
+  @@map("documents")
+}
+
+// ---------- clinical ----------
+
+/// A SIGNED row can never change (DB trigger); an amendment is a new row with amends_id.
+model Encounter {
+  id            String          @id @db.Uuid
+  appointmentId String          @map("appointment_id") @db.Uuid
+  providerId    String          @map("provider_id") @db.Uuid
+  patientId     String          @map("patient_id") @db.Uuid
+  status        EncounterStatus @default(DRAFT)
+  soapEnc       String          @map("soap_enc")
+  version       Int             @default(1)
+  amendsId      String?         @unique @map("amends_id") @db.Uuid
+  amendReason   String?         @map("amend_reason")
+  signedAt      DateTime?       @map("signed_at") @db.Timestamptz(3)
+  createdAt     DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  appointment Appointment    @relation(fields: [appointmentId], references: [id])
+  provider    Provider       @relation(fields: [providerId], references: [id])
+  patient     Patient        @relation(fields: [patientId], references: [id])
+  amends      Encounter?     @relation("Amendments", fields: [amendsId], references: [id])
+  amendedBy   Encounter?     @relation("Amendments")
+  summaries   VisitSummary[]
+
+  @@index([patientId, createdAt])
+  @@map("encounters")
+}
+
+model VisitSummary {
+  id          String    @id @db.Uuid
+  encounterId String    @map("encounter_id") @db.Uuid
+  patientId   String    @map("patient_id") @db.Uuid
+  contentEnc  String    @map("content_enc")
+  createdById String    @map("created_by_id") @db.Uuid
+  sharedAt    DateTime? @map("shared_at") @db.Timestamptz(3)
+  readAt      DateTime? @map("read_at") @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  encounter Encounter @relation(fields: [encounterId], references: [id])
+  patient   Patient   @relation(fields: [patientId], references: [id], onDelete: Cascade)
+
+  @@map("visit_summaries")
+}
+
+model RecallTask {
+  id          String    @id @db.Uuid
+  patientId   String    @map("patient_id") @db.Uuid
+  providerId  String    @map("provider_id") @db.Uuid
+  encounterId String?   @map("encounter_id") @db.Uuid
+  dueDate     DateTime  @map("due_date") @db.Date
+  noteEnc     String    @map("note_enc")
+  done        Boolean   @default(false)
+  doneAt      DateTime? @map("done_at") @db.Timestamptz(3)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  patient  Patient  @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  provider Provider @relation(fields: [providerId], references: [id])
+
+  @@index([done, dueDate])
+  @@map("recall_tasks")
+}
+
+// ---------- messaging ----------
+
+model Thread {
+  id            String   @id @db.Uuid
+  patientId     String   @map("patient_id") @db.Uuid
+  subjectEnc    String   @map("subject_enc")
+  createdById   String   @map("created_by_id") @db.Uuid
+  lastMessageAt DateTime @map("last_message_at") @db.Timestamptz(3)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  patient  Patient       @relation(fields: [patientId], references: [id], onDelete: Cascade)
+  messages MessageItem[]
+
+  @@index([patientId, lastMessageAt])
+  @@map("threads")
+}
+
+model MessageItem {
+  id              String    @id @db.Uuid
+  threadId        String    @map("thread_id") @db.Uuid
+  senderId        String    @map("sender_id") @db.Uuid
+  senderRole      Role      @map("sender_role")
+  senderName      String    @map("sender_name")
+  bodyEnc         String    @map("body_enc")
+  attachmentDocId String?   @map("attachment_doc_id") @db.Uuid
+  /// Read receipt: set when the other side (patient ↔ care team) first opens the thread.
+  readAt          DateTime? @map("read_at") @db.Timestamptz(3)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  thread Thread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+
+  @@index([threadId, createdAt])
+  @@map("message_items")
+}
+
+// ---------- audit ----------
+
+/// Append-only (grants + triggers) and hash-chained: hash = sha256(prev_hash || canonical row).
+model AuditEvent {
+  id         BigInt       @id @default(autoincrement())
+  at         DateTime     @db.Timestamptz(3)
+  actorId    String?      @map("actor_id") @db.Uuid
+  actorRole  Role?        @map("actor_role")
+  actorName  String?      @map("actor_name")
+  patientId  String?      @map("patient_id") @db.Uuid
+  resource   String
+  resourceId String?      @map("resource_id")
+  action     AuditAction
+  outcome    AuditOutcome @default(ALLOWED)
+  fields     String[]
+  ip         String?
+  userAgent  String?      @map("user_agent")
+  reason     String?
+  prevHash   String       @map("prev_hash")
+  hash       String       @unique
+
+  @@index([patientId, at])
+  @@index([actorId, at])
+  @@index([at])
+  @@map("audit_events")
+}
+
+// ---------- automation, notifications, privacy, settings ----------
+
+model ReminderLog {
+  /// e.g. `appt:<id>:48h`, `appt:<id>:intake`, `recall:<id>:due`.
+  key    String   @id
+  sentAt DateTime @default(now()) @map("sent_at") @db.Timestamptz(3)
+
+  @@map("reminder_log")
+}
+
+/// Mock notification provider's store (the dev outbox). Bodies are PHI-free templates.
+model OutboxMessage {
+  id          String        @id @default(uuid()) @db.Uuid
+  channel     NotifyChannel
+  toEnc       String        @map("to_enc")
+  toBlindIdx  String        @map("to_bidx")
+  kind        String
+  subject     String
+  body        String
+  /// Links (verification, reset, invite) carry tokens, so they are kept apart from the body text.
+  link        String?
+  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([toBlindIdx, createdAt])
+  @@map("outbox_messages")
+}
+
+model DeletionRequest {
+  id           String         @id @db.Uuid
+  patientId    String         @map("patient_id") @db.Uuid
+  reasonEnc    String?        @map("reason_enc")
+  status       DeletionStatus @default(PENDING)
+  decidedById  String?        @map("decided_by_id") @db.Uuid
+  decidedAt    DateTime?      @map("decided_at") @db.Timestamptz(3)
+  decisionNote String?        @map("decision_note")
+  createdAt    DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  patient Patient @relation(fields: [patientId], references: [id])
+
+  @@map("deletion_requests")
+}
+
+model Setting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("settings")
+}

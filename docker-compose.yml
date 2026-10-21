@@ -1,0 +1,126 @@
+name: clinicdesk-backend
+
+# Everything runs with zero third-party keys: notifications, video and malware scanning use
+# mock providers unless configured. The key material below is a published DEV-ONLY default;
+# real deployments set MASTER_KEY / BLIND_INDEX_KEY / JWT_ACCESS_SECRET in .env (see .env.example).
+x-api-env: &api-env
+  NODE_ENV: ${NODE_ENV:-production}
+  # Restricted role: no UPDATE/DELETE on audit_events, owns no tables.
+  DATABASE_URL: postgresql://clinicdesk_app:${APP_DB_PASSWORD:-clinicdesk_app}@postgres:5432/${POSTGRES_DB:-clinicdesk}
+  # Schema owner: migrations, seed and key rotation only.
+  DATABASE_MIGRATION_URL: postgresql://${POSTGRES_USER:-clinicdesk}:${POSTGRES_PASSWORD:-clinicdesk}@postgres:5432/${POSTGRES_DB:-clinicdesk}
+  JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-dev-only-insecure-jwt-secret-change-me-0123456789}
+  MASTER_KEY: ${MASTER_KEY:-6m9uZaoiJSRpJ+UAX9FBvDnAkXFjcDZ2JNO2yCoOncc=}
+  BLIND_INDEX_KEY: ${BLIND_INDEX_KEY:-IyFPylFH/bqGWHA3QBLm+Upp/D7coS9Mr3+6FvFwzis=}
+  APP_URL: ${APP_URL:-http://localhost:3070}
+  CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3070}
+  S3_ENDPOINT: http://minio:9000
+  S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:-http://localhost:9055}
+  S3_BUCKET: ${S3_BUCKET:-clinicdesk}
+  S3_ACCESS_KEY_ID: ${MINIO_ROOT_USER:-clinicdesk}
+  S3_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:-clinicdesk-minio-secret}
+  SCANNER: ${SCANNER:-mock}
+  CLAMAV_HOST: clamav
+  ENABLE_DEV_TOOLS: ${ENABLE_DEV_TOOLS:-true}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-clinicdesk}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-clinicdesk}
+      POSTGRES_DB: ${POSTGRES_DB:-clinicdesk}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:-clinicdesk_app}
+    ports:
+      - '${POSTGRES_PORT:-5455}:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/postgres:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # S3-compatible object storage. Objects are encrypted at rest (SSE-S3 with the KMS key below).
+  minio:
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z
+    restart: unless-stopped
+    command: server /data --console-address :9001
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-clinicdesk}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-clinicdesk-minio-secret}
+      MINIO_KMS_SECRET_KEY: ${MINIO_KMS_SECRET_KEY:-clinicdesk-dev-key:82hGA27TPw9WKGGpeJy99cUg6PqDet/UMtCnTdEE/kQ=}
+      MINIO_KMS_AUTO_ENCRYPTION: 'on'
+    ports:
+      - '${MINIO_PORT:-9055}:9000'
+      - '${MINIO_CONSOLE_PORT:-9056}:9001'
+    volumes:
+      - miniodata:/data
+    healthcheck:
+      test: ['CMD', 'curl', '-fsS', 'http://127.0.0.1:9000/minio/health/live']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # Optional real malware scanning: `docker compose --profile clamav up` and SCANNER=clamav.
+  clamav:
+    image: clamav/clamav:stable
+    profiles: [clamav]
+    restart: unless-stopped
+    healthcheck:
+      test: ['CMD-SHELL', 'clamdcheck.sh']
+      interval: 30s
+      timeout: 10s
+      retries: 20
+      start_period: 180s
+
+  api:
+    build: .
+    image: clinicdesk-api:local
+    restart: unless-stopped
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      <<: *api-env
+    ports:
+      - '${API_PORT:-4070}:4000'
+    depends_on:
+      postgres:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    networks:
+      default:
+        aliases: [api]
+
+  # Automations (reminders, intake nudges, no-show follow-ups, recall notices), every 60 s.
+  worker:
+    image: clinicdesk-api:local
+    restart: unless-stopped
+    command: ['node', 'dist/worker.js']
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      <<: *api-env
+      RUN_MIGRATIONS: 'false'
+    healthcheck:
+      test: ['CMD', 'node', '-e', "process.exit(Date.now() - require('fs').statSync('/tmp/worker-alive').mtimeMs < 180000 ? 0 : 1)"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  miniodata:
+
+networks:
+  # Named so the separately managed frontend compose project can join it.
+  default:
+    name: clinicdesk-net

@@ -1,0 +1,69 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: clinicdesk
+          POSTGRES_PASSWORD: clinicdesk
+          POSTGRES_DB: clinicdesk
+        ports: ['5455:5432']
+        options: >-
+          --health-cmd "pg_isready -U clinicdesk" --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      TEST_DB_OWNER_URL: postgresql://clinicdesk:clinicdesk@localhost:5455
+      APP_DB_PASSWORD: clinicdesk_app
+    steps:
+      - uses: actions/checkout@v4
+      # MinIO with SSE enabled, as in docker-compose.yml (service containers can't take a command).
+      - name: Start MinIO
+        run: |
+          docker run -d --name minio -p 9055:9000 \
+            -e MINIO_ROOT_USER=clinicdesk -e MINIO_ROOT_PASSWORD=clinicdesk-minio-secret \
+            -e MINIO_KMS_SECRET_KEY=clinicdesk-dev-key:82hGA27TPw9WKGGpeJy99cUg6PqDet/UMtCnTdEE/kQ= \
+            -e MINIO_KMS_AUTO_ENCRYPTION=on \
+            pgsty/minio:RELEASE.2026-08-04T00-00-00Z server /data
+          for i in $(seq 1 30); do curl -fsS http://localhost:9055/minio/health/live && break; sleep 1; done
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm build
+
+  docker:
+    runs-on: ubuntu-latest
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          load: true
+          tags: clinicdesk-api:local
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Boot the full stack
+        run: |
+          docker compose up -d --wait
+          curl -fsS http://localhost:4070/api/v1/health/ready
+      - if: failure()
+        run: docker compose logs --tail 200 api worker

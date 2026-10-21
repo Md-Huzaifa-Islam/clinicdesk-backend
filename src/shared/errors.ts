@@ -1,0 +1,26 @@
+/** Stable machine-readable error codes in `{ error: { code, message, details } }`. */
+export const ERROR_CODES = {
+  VALIDATION_FAILED: 'VALIDATION_FAILED',
+  UNAUTHENTICATED: 'UNAUTHENTICATED',
+  SESSION_IDLE: 'SESSION_IDLE',
+  MFA_REQUIRED: 'MFA_REQUIRED',
+  MFA_INVALID: 'MFA_INVALID',
+  EMAIL_NOT_VERIFIED: 'EMAIL_NOT_VERIFIED',
+  FORBIDDEN: 'FORBIDDEN',
+  NO_CARE_RELATIONSHIP: 'NO_CARE_RELATIONSHIP',
+  NOT_FOUND: 'NOT_FOUND',
+  CONFLICT: 'CONFLICT',
+  SLOT_TAKEN: 'SLOT_TAKEN',
+  POLICY_VIOLATION: 'POLICY_VIOLATION',
+  LOCKED: 'LOCKED',
+  CSRF_FAILED: 'CSRF_FAILED',
+  FILE_REJECTED: 'FILE_REJECTED',
+  RATE_LIMITED: 'RATE_LIMITED',
+  TOKEN_INVALID: 'TOKEN_INVALID',
+  INTERNAL: 'INTERNAL',
+} as const;
+export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
+
+export interface ApiErrorBody {
+  error: { code: ErrorCode | string; message: string; details?: unknown };
+}
