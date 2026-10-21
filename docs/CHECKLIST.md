@@ -54,5 +54,5 @@ Legend: `[ ]` pending · `[~]` in progress · `[x]` done & verified · `[!]` blo
 - [x] Seed: Riverside Family Health, 4 providers, 2 front desk, 1 admin, 120 patients, 600 appointments, intakes, PDFs, messages, signed encounters
 
 ### Phase 10 — Docs & final verification
-- [ ] README (security controls table, mermaid, raw-SQL screenshot, disclaimer), `docs/architecture.md`, `docs/security.md`, `docs/portfolio.md`
-- [ ] Clean-room run from fresh clones; CI green
+- [x] README (security controls table, mermaid, raw-SQL screenshot, disclaimer), `docs/architecture.md`, `docs/security.md`, `docs/portfolio.md`
+- [x] Clean-room run from fresh clones; CI green
