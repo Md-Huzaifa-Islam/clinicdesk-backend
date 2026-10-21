@@ -25,7 +25,7 @@ One line per decision, with the reason. Spec: `requirements/PROJECT_REQUIREMENTS
 - Server-side idle timeout: every session row has `lastActivityAt` and an idle limit (staff 15 min, patients 30 min, from the user's role at login). The auth guard rejects a token whose session is idle (`SESSION_IDLE`) and bumps activity (written at most every 30 s). Requests with `x-background: 1` (polling) don't count as activity. `POST /auth/keepalive` is what the warning modal's "Stay signed in" calls.
 - CSRF: access tokens travel in the `Authorization` header (not CSRF-able). The only cookie-authenticated endpoints (`refresh`, `logout`) require a double-submit token: readable `cd_csrf` cookie echoed in `x-csrf-token`.
 - MFA: TOTP (otplib, 30 s, ±1 step). Login with a correct password returns `{ mfa: 'verify' | 'setup', mfaToken }` (5-minute purpose-bound JWT) instead of tokens when MFA applies. Staff without MFA must enrol before any token is issued; patients may opt in. Failed MFA codes count towards the same lockout as passwords. A TOTP code can't be reused within its window (last used step stored).
-- Lockout: 5 consecutive failures → locked 15 minutes; the response doesn't reveal whether the account exists or is locked (generic message) but the audit log records `LOGIN` with outcome DENIED and the reason.
+- Lockout: 5 consecutive failures (password or MFA code) → locked 15 minutes. Wrong passwords and unknown emails get the same 401 message; a locked account answers 423 with the wait time (telling a real patient why sign-in fails beats hiding a lock an attacker caused anyway). Every attempt, including those during a lock, is a `LOGIN` audit event with outcome DENIED and the reason.
 - Patients must verify their e-mail before signing in (verification link via `NotifyProvider`).
 - Seeded staff share one fixed dev TOTP secret, documented in the README; `GET /dev/totp?email=` (only with `ENABLE_DEV_TOOLS`, only for `@clinicdesk.dev` seed accounts) shows the current code for the dev login helper.
 
@@ -52,7 +52,8 @@ One line per decision, with the reason. Spec: `requirements/PROJECT_REQUIREMENTS
 - Waitlist entries are matched when a slot opens (cancellation) and the front desk is notified.
 
 ## Files
-- MinIO in compose; objects written with `ServerSideEncryption: AES256` (MinIO SSE-S3 via `MINIO_KMS_SECRET_KEY`). Pre-signed GET URLs live 5 minutes and are signed against the public endpoint (`S3_PUBLIC_ENDPOINT`) so the browser can reach them; every URL issued is an audited READ.
+- MinIO in compose, image `pgsty/minio` (pinned release): the official `minio/minio` image is no longer published on Docker Hub or quay.io; this is a maintained community build of the same server (includes `mc`). The API creates the bucket on start.
+- Objects are written with `ServerSideEncryption: AES256` (MinIO SSE-S3 via `MINIO_KMS_SECRET_KEY`). Pre-signed GET URLs live 5 minutes and are signed against the public endpoint (`S3_PUBLIC_ENDPOINT`) so the browser can reach them; every URL issued is an audited READ.
 - Upload: PDF, JPEG, PNG (PNG for drawn signatures), 10 MB, checked by magic bytes not the client's MIME. Scanner: ClamAV (`clamd` INSTREAM over TCP, compose profile `clamav`) or the mock, which passes everything except the EICAR test string (so the quarantine path is demonstrable without ClamAV). Infected files are marked INFECTED and never get a URL.
 - Signatures are stored as a CONSENT document (category added beyond the spec enum).
 

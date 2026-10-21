@@ -34,6 +34,8 @@ export const CAPABILITIES = [
   'audit.read',
   'privacy.export',
   'patients.search',
+  'patients.register',
+  'careTeam.manage',
   'breakGlass',
   'admin.manage',
 ] as const;
@@ -65,6 +67,8 @@ export const ACCESS_MATRIX: Matrix = {
   'audit.read': { PATIENT: 'own', FRONT_DESK: 'none', PROVIDER: 'none', ADMIN: 'all' },
   'privacy.export': { PATIENT: 'own', FRONT_DESK: 'none', PROVIDER: 'none', ADMIN: 'none' },
   'patients.search': { PATIENT: 'none', FRONT_DESK: 'all', PROVIDER: 'care', ADMIN: 'all' },
+  'patients.register': { PATIENT: 'none', FRONT_DESK: 'all', PROVIDER: 'none', ADMIN: 'all' },
+  'careTeam.manage': { PATIENT: 'none', FRONT_DESK: 'all', PROVIDER: 'none', ADMIN: 'all' },
   breakGlass: { PATIENT: 'none', FRONT_DESK: 'none', PROVIDER: 'care', ADMIN: 'none' },
   'admin.manage': { PATIENT: 'none', FRONT_DESK: 'none', PROVIDER: 'none', ADMIN: 'all' },
 };

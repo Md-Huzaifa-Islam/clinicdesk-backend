@@ -8,11 +8,14 @@ import { ApiOperation } from '@nestjs/swagger';
 import type { AuditAction } from '@prisma/client';
 import type { Capability } from '../shared';
 import { AppException } from './app-exception';
-import { AUDIT_PHI, IS_PUBLIC, NOT_PHI, REQUIRED_CAPABILITY } from './metadata';
+import { AUDIT_PHI, IS_PUBLIC, NOT_PHI, REQUIRED_CAPABILITY, STAFF_ONLY } from './metadata';
 import type { AppRequest, AuthUser } from './request-context';
 
 /** Skip authentication for a route or controller. */
 export const Public = () => SetMetadata(IS_PUBLIC, true);
+
+/** Staff workspace routes: patients use their own `/me/...` routes instead. */
+export const StaffOnly = () => SetMetadata(STAFF_ONLY, true);
 
 /** The caller's role must grant `capability` in the access matrix (any scope but `none`). */
 export const Require = (capability: Capability) => SetMetadata(REQUIRED_CAPABILITY, capability);

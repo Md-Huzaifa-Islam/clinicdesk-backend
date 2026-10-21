@@ -156,13 +156,14 @@ export class CryptoService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  async decryptJson<T, M extends EncryptedModel = EncryptedModel>(
+  /** Parsed JSON; callers narrow the type (`as Address`). */
+  async decryptJson<M extends EncryptedModel>(
     model: M,
     field: EncryptedField<M>,
     rowId: string,
     sealed: string,
-  ): Promise<T> {
-    return JSON.parse(await this.decrypt(model, field, rowId, sealed)) as T;
+  ): Promise<unknown> {
+    return JSON.parse(await this.decrypt(model, field, rowId, sealed));
   }
 
   async decryptOptional<M extends EncryptedModel>(
@@ -174,13 +175,13 @@ export class CryptoService implements OnModuleInit, OnModuleDestroy {
     return sealed ? this.decrypt(model, field, rowId, sealed) : null;
   }
 
-  async decryptJsonOptional<T, M extends EncryptedModel = EncryptedModel>(
+  async decryptJsonOptional<M extends EncryptedModel>(
     model: M,
     field: EncryptedField<M>,
     rowId: string,
     sealed: string | null | undefined,
-  ): Promise<T | null> {
-    return sealed ? this.decryptJson<T, M>(model, field, rowId, sealed) : null;
+  ): Promise<unknown> {
+    return sealed ? this.decryptJson(model, field, rowId, sealed) : null;
   }
 
   blindIndex(kind: BlindIndexKind, value: string): string {

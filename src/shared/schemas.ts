@@ -98,7 +98,6 @@ export const createPatientSchema = z.object({
   lastName: name,
   dob: isoDate,
   phone: phoneSchema.optional(),
-  email: emailSchema.optional(),
 });
 
 // ---------- scheduling ----------
@@ -119,14 +118,16 @@ export const bookAppointmentSchema = z.object({
   /** Staff only: who the appointment is for. Patients always book for themselves. */
   patientId: uuid.optional(),
 });
-export const updateAppointmentSchema = z.discriminatedUnion('action', [
-  z.object({ action: z.literal('cancel') }),
-  z.object({
-    action: z.literal('reschedule'),
-    startsAt: z.string().datetime({ offset: true }),
+export const updateAppointmentSchema = z
+  .object({
+    action: z.enum(['cancel', 'reschedule']),
+    startsAt: z.string().datetime({ offset: true }).optional(),
     providerId: z.union([uuid, z.literal('any')]).optional(),
-  }),
-]);
+  })
+  .refine((u) => u.action === 'cancel' || u.startsAt !== undefined, {
+    message: 'A new start time is required',
+    path: ['startsAt'],
+  });
 export const walkInSchema = z.object({
   patientId: uuid,
   serviceId: uuid,

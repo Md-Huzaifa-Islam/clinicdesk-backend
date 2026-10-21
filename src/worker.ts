@@ -21,7 +21,10 @@ async function main() {
     try {
       await automations.runLogged();
     } catch (err) {
-      logger.error({ err: err instanceof Error ? err.message : String(err) }, 'Automation run failed');
+      logger.error(
+        { err: err instanceof Error ? err.message : String(err) },
+        'Automation run failed',
+      );
     }
     writeFileSync('/tmp/worker-alive', new Date().toISOString());
     for (let waited = 0; waited < env().WORKER_INTERVAL_SECONDS && !stopping; waited++) {

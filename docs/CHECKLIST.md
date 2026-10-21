@@ -5,23 +5,23 @@ worker, the seed and the compose stack. Companion repo: `clinicdesk-frontend`.
 Legend: `[ ]` pending · `[~]` in progress · `[x]` done & verified · `[!]` blocked.
 
 ### Phase 1 — Scaffold, compose, CI
-- [ ] NestJS 11 API (health/ready, OpenAPI at `/api/docs`, error envelope, pino with redaction, helmet, strict CORS, throttling)
-- [ ] Compose: postgres 16, minio (+ bucket init, SSE), clamav (profile), api, worker; network `clinicdesk-net`
-- [ ] Dockerfile (multi-stage, non-root, healthcheck), `.env.example`
-- [ ] CI: lint, typecheck, tests with Postgres + MinIO, build, docker build
+- [x] NestJS 11 API (health/ready, OpenAPI at `/api/docs`, error envelope, pino with redaction, helmet, strict CORS, throttling)
+- [x] Compose: postgres 16, minio (+ bucket init, SSE), clamav (profile), api, worker; network `clinicdesk-net`
+- [x] Dockerfile (multi-stage, non-root, healthcheck), `.env.example`
+- [x] CI: lint, typecheck, tests with Postgres + MinIO, build, docker build
 
 ### Phase 2 — Schema, encryption, blind index
-- [ ] Prisma schema (spec §5 + sessions, data keys, break-glass grants, waitlist, reminder log, outbox, deletion requests, tokens)
-- [ ] Migrations: btree_gist exclusion constraint, audit grants + triggers, signed-encounter lock trigger, app role grants
-- [ ] KeyProvider (local + AWS KMS), AES-256-GCM envelope encryption with row-bound AAD, key rotation script
-- [ ] Blind index (email, phone, DOB); encrypted-field registry feeding pino redaction
-- [ ] Tests: raw SQL unreadable, AAD swap fails, rotation, blind-index search
+- [x] Prisma schema (spec §5 + sessions, data keys, break-glass grants, waitlist, reminder log, outbox, deletion requests, tokens)
+- [x] Migrations: btree_gist exclusion constraint, audit grants + triggers, signed-encounter lock trigger, app role grants
+- [x] KeyProvider (local + AWS KMS), AES-256-GCM envelope encryption with row-bound AAD, key rotation script
+- [x] Blind index (email, phone, DOB); encrypted-field registry feeding pino redaction
+- [~] Tests: raw SQL unreadable, AAD swap fails, rotation, blind-index search (unit tests done; raw-SQL + search e2e with the patient API)
 
 ### Phase 3 — Auth
-- [ ] Signup + e-mail verification (patients), login, refresh rotation, logout, forgot/reset, CSRF double-submit
-- [ ] TOTP MFA: setup/enable/verify, mandatory for staff, optional for patients, replay protection
-- [ ] Lockout after 5 failures, password policy, server-side idle timeout (15/30 min) + keepalive
-- [ ] Tests: MFA required for staff, lockout, idle timeout, refresh reuse, CSRF
+- [x] Signup + e-mail verification (patients), login, refresh rotation, logout, forgot/reset, CSRF double-submit
+- [x] TOTP MFA: setup/enable/verify, mandatory for staff, optional for patients, replay protection
+- [x] Lockout after 5 failures, password policy, server-side idle timeout (15/30 min) + keepalive
+- [x] Tests: MFA required for staff, lockout, idle timeout, refresh reuse, CSRF
 
 ### Phase 4 — Access control & audit
 - [ ] Capability matrix + care-relationship check + break-glass

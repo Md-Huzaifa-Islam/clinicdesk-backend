@@ -3,7 +3,7 @@ import { Reflector } from '@nestjs/core';
 import { actorFields, AuditService } from '../audit/audit.service';
 import { AppException } from '../common/app-exception';
 import type { AuditPhiOptions } from '../common/decorators';
-import { AUDIT_PHI, REQUIRED_CAPABILITY } from '../common/metadata';
+import { AUDIT_PHI, REQUIRED_CAPABILITY, STAFF_ONLY } from '../common/metadata';
 import type { AppRequest } from '../common/request-context';
 import { can, type Capability } from '../shared';
 
@@ -24,10 +24,15 @@ export class CapabilityGuard implements CanActivate {
       REQUIRED_CAPABILITY,
       context.getHandler(),
     );
-    if (!capability) return true;
+    const staffOnly = this.reflector.getAllAndOverride<boolean>(STAFF_ONLY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    if (!capability && !staffOnly) return true;
     const req = context.switchToHttp().getRequest<AppRequest>();
     if (!req.user) throw AppException.unauthenticated();
-    if (can(req.user.role, capability)) return true;
+    const roleOk = !staffOnly || req.user.role !== 'PATIENT';
+    if (roleOk && (!capability || can(req.user.role, capability))) return true;
 
     const phi = this.reflector.get<AuditPhiOptions | undefined>(AUDIT_PHI, context.getHandler());
     if (phi) {
@@ -41,7 +46,7 @@ export class CapabilityGuard implements CanActivate {
           resourceId: params.id ?? null,
           action: phi.action,
           outcome: 'DENIED',
-          reason: `role ${req.user.role} lacks ${capability}`,
+          reason: roleOk ? `role ${req.user.role} lacks ${capability}` : 'staff-only route',
           ip: req.ip ?? null,
           userAgent: typeof ua === 'string' ? ua : null,
         },
