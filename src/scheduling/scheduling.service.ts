@@ -255,6 +255,11 @@ export class SchedulingService {
       .map((p) => p.id);
   }
 
+  /** A booking transaction: retried on deadlock, with room to wait for another booking's lock. */
+  private bookingTx<T>(fn: (tx: Tx) => Promise<T>): Promise<T> {
+    return withTxRetry(() => this.prisma.$transaction(fn, { maxWait: 10_000, timeout: 20_000 }));
+  }
+
   private async insert(
     tx: Tx,
     data: Omit<Prisma.AppointmentUncheckedCreateInput, 'id' | 'endsAt' | 'blockedUntil'>,
@@ -263,6 +268,11 @@ export class SchedulingService {
   ) {
     const startsAt = new Date(data.startsAt);
     const endsAt = new Date(startsAt.getTime() + service.durationMin * 60_000);
+    // Serialise bookings per provider, then per patient (always in that order). Concurrent
+    // inserts into an exclusion constraint otherwise deadlock; with the locks, the second
+    // booking waits for the first to commit and gets a clean conflict.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'provider:' + data.providerId}))`;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${'patient:' + data.patientId}))`;
     return tx.appointment.create({
       data: {
         ...data,
@@ -289,22 +299,20 @@ export class SchedulingService {
       if (!(await this.isFreeSlot(actor, service, providerId, startsAt))) continue;
       const id = randomUUID();
       try {
-        const created = await withTxRetry(() =>
-          this.prisma.$transaction((tx) =>
-            this.insert(
-              tx,
-              {
-                patientId,
-                providerId,
-                serviceId: service.id,
-                startsAt,
-                mode: input.mode,
-                reasonEnc: this.crypto.encryptOptional('Appointment', 'reason', id, input.reason),
-                createdById: actor.id,
-              },
-              service,
-              id,
-            ),
+        const created = await this.bookingTx((tx) =>
+          this.insert(
+            tx,
+            {
+              patientId,
+              providerId,
+              serviceId: service.id,
+              startsAt,
+              mode: input.mode,
+              reasonEnc: this.crypto.encryptOptional('Appointment', 'reason', id, input.reason),
+              createdById: actor.id,
+            },
+            service,
+            id,
           ),
         );
         AuditContext.touch(patientId, {
@@ -409,36 +417,34 @@ export class SchedulingService {
     for (const providerId of candidates) {
       if (!(await this.isFreeSlot(actor, service, providerId, startsAt, a.id))) continue;
       try {
-        const created = await withTxRetry(() =>
-          this.prisma.$transaction(async (tx) => {
-            await tx.appointment.update({
-              where: { id: a.id },
-              data: { status: 'CANCELLED', cancelledAt: new Date() },
-            });
-            const newId = randomUUID();
-            const reason = await this.crypto.decryptOptional(
-              'Appointment',
-              'reason',
-              a.id,
-              a.reasonEnc,
-            );
-            return this.insert(
-              tx,
-              {
-                patientId: a.patientId,
-                providerId,
-                serviceId: a.serviceId,
-                startsAt,
-                mode: a.mode,
-                reasonEnc: this.crypto.encryptOptional('Appointment', 'reason', newId, reason),
-                rescheduledFromId: a.id,
-                createdById: actor.id,
-              },
-              service,
-              newId,
-            );
-          }),
-        );
+        const created = await this.bookingTx(async (tx) => {
+          await tx.appointment.update({
+            where: { id: a.id },
+            data: { status: 'CANCELLED', cancelledAt: new Date() },
+          });
+          const newId = randomUUID();
+          const reason = await this.crypto.decryptOptional(
+            'Appointment',
+            'reason',
+            a.id,
+            a.reasonEnc,
+          );
+          return this.insert(
+            tx,
+            {
+              patientId: a.patientId,
+              providerId,
+              serviceId: a.serviceId,
+              startsAt,
+              mode: a.mode,
+              reasonEnc: this.crypto.encryptOptional('Appointment', 'reason', newId, reason),
+              rescheduledFromId: a.id,
+              createdById: actor.id,
+            },
+            service,
+            newId,
+          );
+        });
         AuditContext.touch(a.patientId, { resourceId: created.id, fields: ['schedule'] });
         await this.slotOpened(a);
         await this.notify.toPatient(a.patientId, 'appointmentChanged');
@@ -506,25 +512,23 @@ export class SchedulingService {
     const startsAt = new Date(Math.floor(Date.now() / 60_000) * 60_000);
     const id = randomUUID();
     try {
-      const created = await withTxRetry(() =>
-        this.prisma.$transaction((tx) =>
-          this.insert(
-            tx,
-            {
-              patientId: input.patientId,
-              providerId: input.providerId,
-              serviceId: service.id,
-              startsAt,
-              mode: 'IN_PERSON',
-              status: 'CHECKED_IN',
-              checkedInAt: startsAt,
-              walkIn: true,
-              reasonEnc: this.crypto.encryptOptional('Appointment', 'reason', id, input.reason),
-              createdById: actor.id,
-            },
-            service,
-            id,
-          ),
+      const created = await this.bookingTx((tx) =>
+        this.insert(
+          tx,
+          {
+            patientId: input.patientId,
+            providerId: input.providerId,
+            serviceId: service.id,
+            startsAt,
+            mode: 'IN_PERSON',
+            status: 'CHECKED_IN',
+            checkedInAt: startsAt,
+            walkIn: true,
+            reasonEnc: this.crypto.encryptOptional('Appointment', 'reason', id, input.reason),
+            createdById: actor.id,
+          },
+          service,
+          id,
         ),
       );
       AuditContext.touch(input.patientId, { resourceId: created.id, fields: ['schedule'] });

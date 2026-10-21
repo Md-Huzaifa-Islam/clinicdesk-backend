@@ -51,7 +51,7 @@ Legend: `[ ]` pending · `[~]` in progress · `[x]` done & verified · `[!]` blo
 ### Phase 9 — Admin, privacy, seed
 - [x] Staff (invite, role, MFA status, deactivate), services, hours, templates, settings, analytics, audit list/CSV
 - [x] Access history, export ZIP, deletion request workflow
-- [~] Seed: Riverside Family Health, 4 providers, 2 front desk, 1 admin, 120 patients, 600 appointments, intakes, PDFs, messages, signed encounters
+- [x] Seed: Riverside Family Health, 4 providers, 2 front desk, 1 admin, 120 patients, 600 appointments, intakes, PDFs, messages, signed encounters
 
 ### Phase 10 — Docs & final verification
 - [ ] README (security controls table, mermaid, raw-SQL screenshot, disclaimer), `docs/architecture.md`, `docs/security.md`, `docs/portfolio.md`

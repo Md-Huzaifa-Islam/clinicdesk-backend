@@ -42,8 +42,11 @@ function meta(req: Request): RequestMeta {
   return { ip: req.ip ?? null, userAgent: typeof ua === 'string' ? ua : null };
 }
 
+/** Per-IP limit for endpoints that take credentials or send email (refresh/session use the normal limit). */
+const Strict = () =>
+  Throttle({ default: { limit: env().AUTH_RATE_LIMIT_PER_MINUTE, ttl: 60_000 } });
+
 @ApiTags('auth')
-@Throttle({ default: { limit: env().AUTH_RATE_LIMIT_PER_MINUTE, ttl: 60_000 } })
 @Controller('auth')
 export class AuthController {
   constructor(
@@ -55,6 +58,7 @@ export class AuthController {
 
   @Public()
   @NotPhi('creates the account; the response contains no record data')
+  @Strict()
   @Post('signup')
   @HttpCode(202)
   @ApiOperation({ summary: 'Patient sign-up. Always answers 202; a verification link is emailed.' })
@@ -65,6 +69,7 @@ export class AuthController {
 
   @Public()
   @NotPhi('email verification token only')
+  @Strict()
   @Post('verify')
   @HttpCode(200)
   async verify(@Body() body: VerifyEmailDto) {
@@ -74,6 +79,7 @@ export class AuthController {
 
   @Public()
   @NotPhi('credentials in, session out')
+  @Strict()
   @Post('login')
   @HttpCode(200)
   @ApiOperation({
@@ -89,6 +95,7 @@ export class AuthController {
 
   @Public()
   @NotPhi('TOTP step of login')
+  @Strict()
   @Post('mfa/verify')
   @HttpCode(200)
   async mfaVerify(
@@ -102,6 +109,7 @@ export class AuthController {
   /** Public so a staff member can enrol mid-login with the mfaToken; otherwise needs a session. */
   @Public()
   @NotPhi('TOTP enrolment')
+  @Strict()
   @Post('mfa/setup')
   @HttpCode(200)
   async mfaSetup(@Body() body: MfaSetupDto, @Req() req: AppRequest) {
@@ -112,6 +120,7 @@ export class AuthController {
 
   @Public()
   @NotPhi('TOTP enrolment')
+  @Strict()
   @Post('mfa/enable')
   @HttpCode(200)
   async mfaEnable(
@@ -135,6 +144,7 @@ export class AuthController {
 
   @ApiBearerAuth()
   @NotPhi('account security setting')
+  @Strict()
   @Post('mfa/disable')
   @HttpCode(200)
   async mfaDisable(
@@ -202,6 +212,7 @@ export class AuthController {
 
   @Public()
   @NotPhi('sends a reset link; same response for every email')
+  @Strict()
   @Post('forgot')
   @HttpCode(202)
   async forgot(@Body() body: ForgotPasswordDto) {
@@ -211,6 +222,7 @@ export class AuthController {
 
   @Public()
   @NotPhi('password reset')
+  @Strict()
   @Post('reset')
   @HttpCode(200)
   async reset(@Body() body: ResetPasswordDto) {
@@ -220,6 +232,7 @@ export class AuthController {
 
   @Public()
   @NotPhi('staff account creation from an invite')
+  @Strict()
   @Post('invite/accept')
   @HttpCode(200)
   async acceptInvite(@Body() body: AcceptInviteDto) {
