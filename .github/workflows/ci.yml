@@ -61,9 +61,10 @@ jobs:
           tags: clinicdesk-api:local
           cache-from: type=gha
           cache-to: type=gha,mode=max
-      - name: Boot the full stack
+      - name: Boot the full stack and seed it
         run: |
           docker compose up -d --wait
+          docker compose exec -T api node dist/seed/seed.js
           curl -fsS http://localhost:4070/api/v1/health/ready
       - if: failure()
         run: docker compose logs --tail 200 api worker

@@ -15,7 +15,7 @@ Legend: `[ ]` pending · `[~]` in progress · `[x]` done & verified · `[!]` blo
 - [x] Migrations: btree_gist exclusion constraint, audit grants + triggers, signed-encounter lock trigger, app role grants
 - [x] KeyProvider (local + AWS KMS), AES-256-GCM envelope encryption with row-bound AAD, key rotation script
 - [x] Blind index (email, phone, DOB); encrypted-field registry feeding pino redaction
-- [~] Tests: raw SQL unreadable, AAD swap fails, rotation, blind-index search (unit tests done; raw-SQL + search e2e with the patient API)
+- [x] Tests: raw SQL unreadable, AAD swap fails, rotation, blind-index search
 
 ### Phase 3 — Auth
 - [x] Signup + e-mail verification (patients), login, refresh rotation, logout, forgot/reset, CSRF double-submit
@@ -24,34 +24,34 @@ Legend: `[ ]` pending · `[~]` in progress · `[x]` done & verified · `[!]` blo
 - [x] Tests: MFA required for staff, lockout, idle timeout, refresh reuse, CSRF
 
 ### Phase 4 — Access control & audit
-- [ ] Capability matrix + care-relationship check + break-glass
-- [ ] `@AuditPhi` / `@NotPhi`, AuditContext, interceptor (fail closed), hash chain, verify endpoint, denied attempts
-- [ ] Tests: access matrix ≥ 60 cases, break-glass, route meta-test, every PHI read audited, DB role can't UPDATE/DELETE audit rows, tamper → verify fails
+- [x] Capability matrix + care-relationship check + break-glass
+- [x] `@AuditPhi` / `@NotPhi`, AuditContext, interceptor (fail closed), hash chain, verify endpoint, denied attempts
+- [x] Tests: access matrix ≥ 60 cases, break-glass, route meta-test, every PHI read audited, DB role can't UPDATE/DELETE audit rows, tamper → verify fails
 
 ### Phase 5 — Scheduling
-- [ ] Services, provider hours, availability engine (hours, breaks, duration, buffers, bookings, tz)
-- [ ] Book (incl. first available), reschedule, cancel (window), check-in, no-show, walk-in, calendar, waitlist
-- [ ] Tests: concurrent booking → 1 winner, buffers, cancellation window, DST days
+- [x] Services, provider hours, availability engine (hours, breaks, duration, buffers, bookings, tz)
+- [x] Book (incl. first available), reschedule, cancel (window), check-in, no-show, walk-in, calendar, waitlist
+- [x] Tests: concurrent booking → 1 winner, buffers, cancellation window, DST days
 
 ### Phase 6 — Intake & documents
-- [ ] Intake templates (versioned) + submissions + signature
-- [ ] Documents: upload (magic bytes, 10 MB), MinIO SSE, scan (mock/ClamAV), pre-signed 5-min URLs, sharing
-- [ ] Tests
+- [x] Intake templates (versioned) + submissions + signature
+- [x] Documents: upload (magic bytes, 10 MB), MinIO SSE, scan (mock/ClamAV), pre-signed 5-min URLs, sharing
+- [x] Tests
 
 ### Phase 7 — Messaging & clinical
-- [ ] Threads, messages, attachments, read receipts, PHI-free notifications
-- [ ] Encounters (SOAP draft/sign/amend), visit summaries, recall tasks
-- [ ] Tests: signed immutable (API + DB trigger), amend versions
+- [x] Threads, messages, attachments, read receipts, PHI-free notifications
+- [x] Encounters (SOAP draft/sign/amend), visit summaries, recall tasks
+- [x] Tests: signed immutable (API + DB trigger), amend versions
 
 ### Phase 8 — Automations & video
-- [ ] Worker: 48 h / 2 h reminders, intake reminder, no-show follow-up, recall due (idempotent)
-- [ ] VideoProvider: mock + Daily.co; join window; presence
-- [ ] Tests
+- [x] Worker: 48 h / 2 h reminders, intake reminder, no-show follow-up, recall due (idempotent)
+- [x] VideoProvider: mock + Daily.co; join window; presence
+- [x] Tests
 
 ### Phase 9 — Admin, privacy, seed
-- [ ] Staff (invite, role, MFA status, deactivate), services, hours, templates, settings, analytics, audit list/CSV
-- [ ] Access history, export ZIP, deletion request workflow
-- [ ] Seed: Riverside Family Health, 4 providers, 2 front desk, 1 admin, 120 patients, 600 appointments, intakes, PDFs, messages, signed encounters
+- [x] Staff (invite, role, MFA status, deactivate), services, hours, templates, settings, analytics, audit list/CSV
+- [x] Access history, export ZIP, deletion request workflow
+- [~] Seed: Riverside Family Health, 4 providers, 2 front desk, 1 admin, 120 patients, 600 appointments, intakes, PDFs, messages, signed encounters
 
 ### Phase 10 — Docs & final verification
 - [ ] README (security controls table, mermaid, raw-SQL screenshot, disclaimer), `docs/architecture.md`, `docs/security.md`, `docs/portfolio.md`
