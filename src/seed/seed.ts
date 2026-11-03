@@ -6,7 +6,7 @@
  *
  *   pnpm seed            (in Docker: docker compose exec api node dist/seed/seed.js)
  */
-import { faker } from '@faker-js/faker';
+import type { Faker } from '@faker-js/faker' with { 'resolution-mode': 'import' };
 import type {
   AppointmentStatus,
   AuditAction,
@@ -49,7 +49,8 @@ const PAST_DAYS = 60;
 const FUTURE_DAYS = 30;
 const MIN = 60_000;
 
-faker.seed(20261021);
+// Faker 10 is ESM-only; this CommonJS build loads it in main() via a real dynamic import.
+let faker: Faker;
 const chance = (p: number) => faker.number.float({ min: 0, max: 1 }) < p;
 const pick = <T>(xs: readonly T[]): T => xs[faker.number.int({ min: 0, max: xs.length - 1 })];
 const minutes = (d: Date, m: number) => new Date(d.getTime() + m * MIN);
@@ -242,6 +243,8 @@ async function cardPdf(title: string, lines: string[]) {
 
 async function main() {
   const started = Date.now();
+  ({ faker } = await import('@faker-js/faker'));
+  faker.seed(20261021);
   const env = loadEnv();
   if (env.appMode === 'production') {
     // The seed truncates every table, the audit log included. Never against real data.

@@ -11,3 +11,9 @@ minimumReleaseAgeExclude:
   - '@aws-sdk/client-kms@3.1154.0'
   - '@aws-sdk/client-s3@3.1154.0'
   - '@aws-sdk/s3-request-presigner@3.1154.0'
+# Security floors for transitive dependencies (pnpm audit, 2026-11-03).
+overrides:
+  body-parser: ^2.4.0
+  multer: ^2.5.0
+  deepmerge-ts: ^8.0.0
+  js-yaml@5: ^5.4.1
