@@ -243,6 +243,10 @@ async function cardPdf(title: string, lines: string[]) {
 async function main() {
   const started = Date.now();
   const env = loadEnv();
+  if (env.appMode === 'production') {
+    // The seed truncates every table, the audit log included. Never against real data.
+    throw new Error('Refusing to seed in APP_MODE=production: the seed deletes all data.');
+  }
   const prisma = new PrismaClient({
     datasources: { db: { url: env.DATABASE_MIGRATION_URL ?? env.DATABASE_URL } },
   });

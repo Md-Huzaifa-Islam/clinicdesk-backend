@@ -17,8 +17,26 @@ export const DEV_KEY_FINGERPRINTS = new Set([
   'IyFPylFH/bqGWHA3QBLm+Upp/D7coS9Mr3+6FvFwzis=',
 ]);
 
+/**
+ * Every secret value published in docker-compose.yml / .env.example / CI. Refused in production
+ * mode (passwords are compared after extracting them from connection URLs).
+ */
+export const DEV_DEFAULT_SECRETS = new Set([
+  ...DEV_KEY_FINGERPRINTS,
+  'dev-only-insecure-jwt-secret-change-me-0123456789',
+  'clinicdesk',
+  'clinicdesk_app',
+  'clinicdesk-minio-secret',
+]);
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  /**
+   * `demo` keeps the zero-config docker compose experience (published dev keys, dev tools).
+   * `production` refuses to start with any of those. Defaults to `production` when
+   * NODE_ENV=production, so the image is strict unless the demo compose file opts out.
+   */
+  APP_MODE: z.enum(['demo', 'production']).optional(),
   PORT: z.coerce.number().int().default(4000),
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 
@@ -79,6 +97,7 @@ const envSchema = z.object({
 });
 
 export type Env = z.infer<typeof envSchema> & {
+  appMode: 'demo' | 'production';
   notifyProvider: 'mock' | 'smtp';
   smsProvider: 'mock' | 'twilio';
   videoProvider: 'mock' | 'daily';
@@ -110,13 +129,25 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
       'Invalid environment configuration:\n  - KMS_KEY_ID: required when KEY_PROVIDER=kms',
     );
   }
+  const appMode = e.APP_MODE ?? (e.NODE_ENV === 'production' ? 'production' : 'demo');
+  const devToolsEnabled = e.ENABLE_DEV_TOOLS ?? e.NODE_ENV !== 'production';
+  if (appMode === 'production') {
+    const problems = productionProblems(e, devToolsEnabled);
+    if (problems.length > 0) {
+      throw new Error(
+        `Refusing to start in APP_MODE=production:\n${problems.map((p) => `  - ${p}`).join('\n')}\n` +
+          'Set real values (see docker-compose.prod.yml), or APP_MODE=demo for a local demo.',
+      );
+    }
+  }
   return {
     ...e,
+    appMode,
     // Real providers switch on only when their keys are present.
     notifyProvider: e.NOTIFY_PROVIDER ?? (e.SMTP_URL ? 'smtp' : 'mock'),
     smsProvider: e.TWILIO_ACCOUNT_SID && e.TWILIO_AUTH_TOKEN && e.TWILIO_FROM ? 'twilio' : 'mock',
     videoProvider: e.VIDEO_PROVIDER ?? (e.DAILY_API_KEY ? 'daily' : 'mock'),
-    devToolsEnabled: e.ENABLE_DEV_TOOLS ?? e.NODE_ENV !== 'production',
+    devToolsEnabled,
     usingDevKeys:
       (e.MASTER_KEY !== undefined && DEV_KEY_FINGERPRINTS.has(e.MASTER_KEY)) ||
       DEV_KEY_FINGERPRINTS.has(e.BLIND_INDEX_KEY),
@@ -124,6 +155,38 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): Env {
       .map((o) => o.trim())
       .filter(Boolean),
   };
+}
+
+function urlPassword(url: string | undefined): string | undefined {
+  if (!url) return undefined;
+  try {
+    return decodeURIComponent(new URL(url).password) || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Everything that makes a configuration unsafe for real data. Empty means OK. */
+function productionProblems(e: z.infer<typeof envSchema>, devToolsEnabled: boolean): string[] {
+  const problems: string[] = [];
+  const published = (name: string, value: string | undefined) => {
+    if (value !== undefined && DEV_DEFAULT_SECRETS.has(value)) {
+      problems.push(`${name} is a published dev default`);
+    }
+  };
+  published('JWT_ACCESS_SECRET', e.JWT_ACCESS_SECRET);
+  if (e.JWT_ACCESS_SECRET.startsWith('dev-only')) {
+    problems.push('JWT_ACCESS_SECRET looks like a dev placeholder');
+  }
+  published('MASTER_KEY', e.MASTER_KEY);
+  published('BLIND_INDEX_KEY', e.BLIND_INDEX_KEY);
+  published('DATABASE_URL password', urlPassword(e.DATABASE_URL));
+  published('DATABASE_MIGRATION_URL password', urlPassword(e.DATABASE_MIGRATION_URL));
+  published('S3_SECRET_ACCESS_KEY', e.S3_SECRET_ACCESS_KEY);
+  if (devToolsEnabled) problems.push('ENABLE_DEV_TOOLS must be false (dev outbox, TOTP helper)');
+  if (!e.COOKIE_SECURE) problems.push('COOKIE_SECURE must be true');
+  if (!e.APP_URL.startsWith('https://')) problems.push('APP_URL must be an https:// URL');
+  return problems;
 }
 
 export function env(): Env {

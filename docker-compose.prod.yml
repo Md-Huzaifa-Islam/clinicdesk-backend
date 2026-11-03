@@ -1,0 +1,56 @@
+# Production override. Use together with the base file:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build --wait
+#
+# Differences from the zero-config demo:
+#   - APP_MODE=production: the API and worker refuse to start with any published dev secret,
+#     with dev tools on, with non-Secure cookies or with a non-https APP_URL (src/config/env.ts).
+#   - Every secret must come from the environment or .env; compose fails fast if one is missing.
+#   - Postgres and the MinIO console are not published on the host.
+#   - The seed refuses to run (it truncates every table, including the audit log).
+#
+# Generate keys with:  openssl rand -base64 32   (MASTER_KEY, BLIND_INDEX_KEY)
+#                      openssl rand -base64 48   (JWT_ACCESS_SECRET)
+# Put TLS termination (and the public hostnames in APP_URL / CORS_ORIGINS / S3_PUBLIC_ENDPOINT)
+# in front of this stack; see README "Deploying for real".
+
+x-prod-env: &prod-env
+  APP_MODE: production
+  NODE_ENV: production
+  DATABASE_URL: postgresql://clinicdesk_app:${APP_DB_PASSWORD:?set APP_DB_PASSWORD}@postgres:5432/${POSTGRES_DB:-clinicdesk}
+  DATABASE_MIGRATION_URL: postgresql://${POSTGRES_USER:-clinicdesk}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-clinicdesk}
+  JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?set JWT_ACCESS_SECRET}
+  MASTER_KEY: ${MASTER_KEY:-}
+  BLIND_INDEX_KEY: ${BLIND_INDEX_KEY:?set BLIND_INDEX_KEY}
+  APP_URL: ${APP_URL:?set APP_URL (https://...)}
+  CORS_ORIGINS: ${CORS_ORIGINS:?set CORS_ORIGINS}
+  S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:?set S3_PUBLIC_ENDPOINT}
+  S3_ACCESS_KEY_ID: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER}
+  S3_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
+  ENABLE_DEV_TOOLS: 'false'
+  COOKIE_SECURE: 'true'
+
+services:
+  postgres:
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?set APP_DB_PASSWORD}
+    ports: !reset []
+
+  minio:
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
+      MINIO_KMS_SECRET_KEY: ${MINIO_KMS_SECRET_KEY:?set MINIO_KMS_SECRET_KEY (name:base64-32-bytes)}
+    # Pre-signed URLs need the S3 port reachable (put it behind your TLS proxy); the console is not.
+    ports: !override
+      - '${MINIO_PORT:-9055}:9000'
+
+  api:
+    environment:
+      <<: *prod-env
+
+  worker:
+    environment:
+      <<: *prod-env
+      RUN_MIGRATIONS: 'false'

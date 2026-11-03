@@ -35,19 +35,24 @@ export class HealthController {
         .then(() => 'up')
         .catch(() => 'down'),
     ]);
-    const body = {
-      status: database === 'up' && storage === 'up' ? 'ok' : 'degraded',
-      database,
-      storage,
-      providers: {
-        notify: this.env.notifyProvider,
-        sms: this.env.smsProvider,
-        video: this.env.videoProvider,
-        scanner: this.env.SCANNER,
-        keys: this.env.KEY_PROVIDER,
-      },
-      devKeys: this.env.usingDevKeys,
-    };
+    const status = database === 'up' && storage === 'up' ? 'ok' : 'degraded';
+    // Public endpoint: in production, report reachability only, not how the server is configured.
+    const body =
+      this.env.appMode === 'production'
+        ? { status, database, storage }
+        : {
+            status,
+            database,
+            storage,
+            providers: {
+              notify: this.env.notifyProvider,
+              sms: this.env.smsProvider,
+              video: this.env.videoProvider,
+              scanner: this.env.SCANNER,
+              keys: this.env.KEY_PROVIDER,
+            },
+            devKeys: this.env.usingDevKeys,
+          };
     if (body.status !== 'ok') throw new ServiceUnavailableException(body);
     return body;
   }

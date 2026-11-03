@@ -73,7 +73,30 @@ The seed: 4 providers, 2 front desk, 1 admin, 120 patients, 600 appointments pla
 
 ## Configuration
 
-Every variable is documented in [`.env.example`](.env.example). The compose defaults for `MASTER_KEY`, `BLIND_INDEX_KEY` and `JWT_ACCESS_SECRET` are published dev values: the API logs a warning and `/api/v1/health/ready` reports `devKeys: true` until you set your own. Providers switch on when their keys are present: `SMTP_URL` (email), `TWILIO_*` (SMS), `DAILY_API_KEY` (video), `KEY_PROVIDER=kms` + `KMS_KEY_ID` (AWS KMS).
+Every variable is documented in [`.env.example`](.env.example). The compose defaults for `MASTER_KEY`, `BLIND_INDEX_KEY` and `JWT_ACCESS_SECRET` are published dev values: the API logs a warning and `/api/v1/health/ready` reports `devKeys: true` until you set your own; in `APP_MODE=production` the API refuses to start with them (see [Deploying for real](#deploying-for-real)). Providers switch on when their keys are present: `SMTP_URL` (email), `TWILIO_*` (SMS), `DAILY_API_KEY` (video), `KEY_PROVIDER=kms` + `KMS_KEY_ID` (AWS KMS).
+
+## Deploying for real
+
+The default compose file is a zero-config **demo**: it falls back to published dev keys and turns
+on dev tools. For anything holding real data use the production override:
+
+```bash
+# MASTER_KEY / BLIND_INDEX_KEY: openssl rand -base64 32 · JWT_ACCESS_SECRET: openssl rand -base64 48
+docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build --wait
+```
+
+It sets `APP_MODE=production`, in which the API and worker **refuse to start** if any secret
+equals a published default (JWT secret, master key, blind-index key, DB and MinIO passwords),
+if dev tools are on, if cookies are not `Secure`, or if `APP_URL` is not https. Compose itself
+fails fast when a required secret is missing. Postgres and the MinIO console are not published;
+`/health/ready` reports reachability only; `pnpm seed` refuses to run (it truncates every table,
+the audit log included). The image defaults to production mode whenever `NODE_ENV=production`
+and `APP_MODE` is unset, so running it outside this compose project is strict too.
+
+Still yours to provide: TLS termination in front of the API, web app and S3 port, backups of
+the Postgres and MinIO volumes, and the items in [`docs/security.md`](docs/security.md).
+Migrations run on API start (`prisma migrate deploy`, forward-only); roll back by redeploying
+the previous image only when no new migration ran, otherwise restore from backup.
 
 ## Tests
 

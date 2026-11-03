@@ -15,7 +15,7 @@
     "lint": "eslint src test",
     "typecheck": "tsc --noEmit",
     "test": "jest --runInBand",
-    "test:unit": "jest --runInBand --testPathPattern=src/",
+    "test:unit": "jest --runInBand --testPathPatterns=src/",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate deploy",
     "seed": "docker compose exec api node dist/seed/seed.js",

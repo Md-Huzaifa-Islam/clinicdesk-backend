@@ -5,6 +5,9 @@ name: clinicdesk-backend
 # real deployments set MASTER_KEY / BLIND_INDEX_KEY / JWT_ACCESS_SECRET in .env (see .env.example).
 x-api-env: &api-env
   NODE_ENV: ${NODE_ENV:-production}
+  # Demo mode accepts the published keys below. docker-compose.prod.yml switches to
+  # APP_MODE=production, which refuses to start with any of them.
+  APP_MODE: ${APP_MODE:-demo}
   # Restricted role: no UPDATE/DELETE on audit_events, owns no tables.
   DATABASE_URL: postgresql://clinicdesk_app:${APP_DB_PASSWORD:-clinicdesk_app}@postgres:5432/${POSTGRES_DB:-clinicdesk}
   # Schema owner: migrations, seed and key rotation only.
