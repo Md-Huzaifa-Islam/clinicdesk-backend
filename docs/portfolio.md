@@ -6,6 +6,12 @@ Everything here is real and measured on the seeded demo, except the items marked
 
 ClinicDesk: Patient Portal & Telehealth Platform | Next.js, NestJS, PostgreSQL, Audit Logging, Encryption
 
+## Live demo
+
+**https://clinicdesk.huzaifaswe.com** (password `Demo1234!` for every account): `patient@clinicdesk.dev`, `doctor@clinicdesk.dev`, `frontdesk@clinicdesk.dev`, `admin@clinicdesk.dev` (staff MFA: use the login page's demo TOTP helper).
+
+Runs on the owner's VPS with seeded demo data and mock providers (no real SMS, email, payments or LLM calls), and the demo data resets nightly.
+
 ## Case study
 
 **Problem.** Clinics need a modern portal for booking, intake, messaging and telehealth, but healthcare software must protect patient data and prove who accessed it.
@@ -36,7 +42,7 @@ Measured with `pnpm test` (454 backend tests) and Playwright (the spec's patient
 
 | Item | Where it goes | Status |
 |---|---|---|
-| Live demo URL | here + both READMEs | TODO (owner) |
+| Live demo URL | here | Done (2026-11-06): https://clinicdesk.huzaifaswe.com |
 | Loom video URL (script above) | here + Upwork | TODO (owner) |
 | Hero GIF: phone booking → signature → doctor signs → patient's access history | `clinicdesk-frontend/docs/hero.gif`, top of both READMEs | TODO (owner) |
 | Daily.co API key (real video calls instead of the mock room) | backend `.env`: `DAILY_API_KEY`, `DAILY_DOMAIN` | TODO (owner) |
