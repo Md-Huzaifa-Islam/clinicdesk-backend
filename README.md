@@ -88,10 +88,17 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build --
 It sets `APP_MODE=production`, in which the API and worker **refuse to start** if any secret
 equals a published default (JWT secret, master key, blind-index key, DB and MinIO passwords),
 if dev tools are on, if cookies are not `Secure`, or if `APP_URL` is not https. Compose itself
-fails fast when a required secret is missing. Postgres and the MinIO console are not published;
+fails fast when a required secret is missing. No host port is published;
 `/health/ready` reports reachability only; `pnpm seed` refuses to run (it truncates every table,
 the audit log included). The image defaults to production mode whenever `NODE_ENV=production`
 and `APP_MODE` is unset, so running it outside this compose project is strict too.
+
+For downloads, MinIO joins an external Docker network named `proxy`
+(`docker network create proxy`) as `clinicdesk-minio`, where your TLS reverse proxy serves
+pre-signed downloads from the `S3_PUBLIC_ENDPOINT` hostname. The public demo runs this override
+with `APP_MODE=demo` and `ENABLE_DEV_TOOLS=true` in `.env` (real secrets still required) so the
+seed and the demo TOTP helper work; in that mode seeded `@clinicdesk.dev` accounts get no
+password-reset links, because the dev outbox is public.
 
 Still yours to provide: TLS termination in front of the API, web app and S3 port, backups of
 the Postgres and MinIO volumes, and the items in [`docs/security.md`](docs/security.md).

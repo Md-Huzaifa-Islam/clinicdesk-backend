@@ -9,6 +9,7 @@ import type { AuthUser } from '../common/request-context';
 import { hashToken, randomToken } from '../common/tokens';
 import { ENV, type Env } from '../config/env';
 import { CryptoService } from '../crypto/crypto.service';
+import { DEMO_DOMAIN } from '../dev/dev.controller';
 import { NotifyService } from '../notify/notify.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -574,6 +575,9 @@ export class AuthService {
       where: { emailBlindIdx: this.crypto.blindIndex('email', input.email) },
     });
     if (!user || user.deletedAt || user.deactivatedAt) return; // same response either way
+    // With dev tools on, the outbox is public: a reset link for a shared demo account would let
+    // any visitor take it over. Seeded accounts keep their published password instead.
+    if (this.env.devToolsEnabled && input.email.toLowerCase().endsWith(DEMO_DOMAIN)) return;
     const token = randomToken();
     await this.prisma.passwordResetToken.create({
       data: {

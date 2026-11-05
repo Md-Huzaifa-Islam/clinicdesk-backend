@@ -237,6 +237,13 @@ describe('lockout', () => {
     await f.get(token, '/api/v1/auth/me').expect(401);
     await post('/auth/login').send({ email, password: 'New-password-77' }).expect(200);
   });
+
+  it('sends no reset link for a seeded demo account while the outbox is public', async () => {
+    const email = `desk-${Date.now()}@clinicdesk.dev`;
+    await f.user('FRONT_DESK', { email, mfaSecret: SECRET });
+    await post('/auth/forgot').send({ email }).expect(202);
+    expect(await latestLink(email, 'resetPassword')).toBeNull();
+  });
 });
 
 describe('sessions and idle timeout', () => {

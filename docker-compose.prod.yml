@@ -6,16 +6,21 @@
 #   - APP_MODE=production: the API and worker refuse to start with any published dev secret,
 #     with dev tools on, with non-Secure cookies or with a non-https APP_URL (src/config/env.ts).
 #   - Every secret must come from the environment or .env; compose fails fast if one is missing.
-#   - Postgres and the MinIO console are not published on the host.
+#   - No port is published on the host (Postgres, MinIO, API).
 #   - The seed refuses to run (it truncates every table, including the audit log).
 #
 # Generate keys with:  openssl rand -base64 32   (MASTER_KEY, BLIND_INDEX_KEY)
 #                      openssl rand -base64 48   (JWT_ACCESS_SECRET)
 # Put TLS termination (and the public hostnames in APP_URL / CORS_ORIGINS / S3_PUBLIC_ENDPOINT)
 # in front of this stack; see README "Deploying for real".
+#
+# Public demo (the VPS): .env sets APP_MODE=demo and ENABLE_DEV_TOOLS=true so the seed and the
+# demo TOTP helper work. Every secret above is still required and must not be a published default,
+# cookies stay Secure, and no port is published: Caddy, on the external `proxy` network, reaches
+# MinIO as clinicdesk-minio:9000 for pre-signed downloads (S3_PUBLIC_ENDPOINT is its hostname).
 
 x-prod-env: &prod-env
-  APP_MODE: production
+  APP_MODE: ${APP_MODE:-production}
   NODE_ENV: production
   DATABASE_URL: postgresql://clinicdesk_app:${APP_DB_PASSWORD:?set APP_DB_PASSWORD}@postgres:5432/${POSTGRES_DB:-clinicdesk}
   DATABASE_MIGRATION_URL: postgresql://${POSTGRES_USER:-clinicdesk}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-clinicdesk}
@@ -27,7 +32,7 @@ x-prod-env: &prod-env
   S3_PUBLIC_ENDPOINT: ${S3_PUBLIC_ENDPOINT:?set S3_PUBLIC_ENDPOINT}
   S3_ACCESS_KEY_ID: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER}
   S3_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
-  ENABLE_DEV_TOOLS: 'false'
+  ENABLE_DEV_TOOLS: ${ENABLE_DEV_TOOLS:-false}
   COOKIE_SECURE: 'true'
 
 services:
@@ -42,15 +47,23 @@ services:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:?set MINIO_ROOT_USER}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD}
       MINIO_KMS_SECRET_KEY: ${MINIO_KMS_SECRET_KEY:?set MINIO_KMS_SECRET_KEY (name:base64-32-bytes)}
-    # Pre-signed URLs need the S3 port reachable (put it behind your TLS proxy); the console is not.
-    ports: !override
-      - '${MINIO_PORT:-9055}:9000'
+    # Pre-signed URLs need the S3 API reachable: through the TLS proxy, never a host port.
+    ports: !reset []
+    networks:
+      default: {}
+      proxy:
+        aliases: [clinicdesk-minio]
 
   api:
     environment:
       <<: *prod-env
+    ports: !reset []
 
   worker:
     environment:
       <<: *prod-env
       RUN_MIGRATIONS: 'false'
+
+networks:
+  proxy:
+    external: true
